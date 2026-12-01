@@ -15,9 +15,8 @@ CC GUI Tweaks — дополнения к чату CC GUI в IDE JetBrains
 ─────────
   1. Windows 10/11 или Linux. На Linux для плеера Spotify нужны программы gdbus и pactl
      (на Ubuntu с обычным рабочим столом они уже стоят) и python3 в PATH.
-  2. IDE от JetBrains 2025.3.1 или новее: WebStorm, IntelliJ IDEA, PyCharm, Rider и т. д.
-     (проверено на WebStorm 2026.3). На более старых версиях IDE плагин не установится —
-     попросит модуль «com.intellij.modules.jcef», это нормально, обновите IDE.
+  2. IDE от JetBrains 2024.3 или новее: WebStorm, IntelliJ IDEA, PyCharm, Rider и т. д.,
+     со встроенным браузером (JCEF) — он есть почти везде по умолчанию.
   3. Плагин «CC GUI (Claude, Codex and More)» от MossX — без него этот плагин ничего не делает.
   4. Для лимитов — Claude Code, в который вы вошли через подписку Claude (Pro/Max).
   5. Для плеера — приложение Spotify для компьютера.
