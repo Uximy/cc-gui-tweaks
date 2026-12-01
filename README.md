@@ -25,8 +25,11 @@ CC GUI ничего не ломают.
 
 ## Требования
 
-- Windows 10/11. Плеер Spotify работает через медиа-сессию Windows, а громкость через микшер Windows.
-- IDE JetBrains 2024.3 или новее (build 243+). Проверено на WebStorm 2026.3.
+- Windows 10/11 или Linux (трек и громкость Spotify на Linux берутся через MPRIS2/D-Bus и PulseAudio/PipeWire;
+  нужны стоящие в системе `gdbus` и `pactl` — на Ubuntu с GUI они есть по умолчанию). Остальные модули (Лимиты,
+  Производительность, Журнал лагов, встроенный браузер IDE) от ОС не зависят.
+- IDE JetBrains 2025.3.1 или новее (build 253.29346.138+, нужен модуль `com.intellij.modules.jcef`,
+  вынесенный в этой версии в отдельный бандловый плагин «Web Browser (JCEF)»). Проверено на WebStorm 2026.3.
 - Установленный плагин CC GUI.
 - Для лимитов: Claude Code, в который вошли через подписку Claude (Pro/Max).
 - Для плеера: приложение Spotify для компьютера.
@@ -63,7 +66,8 @@ build.py                         сборка и установка (без Grad
 resources/
   META-INF/plugin.xml            описание плагина и подписки на события IDE
   cc-gui-tweaks/tweaks.js        всё, что видно на странице: плеер, лимиты, панель настроек, журнал кадров
-  cc-gui-tweaks/helper.ps1       локальный HTTP-хелпер: медиа-сессия Spotify и громкость в микшере Windows
+  cc-gui-tweaks/helper.ps1       локальный HTTP-хелпер (Windows): медиа-сессия Spotify и громкость в микшере Windows
+  cc-gui-tweaks/helper_linux.py  локальный HTTP-хелпер (Linux): Spotify через MPRIS2/D-Bus и pactl
 src/local/ccguitweaks/
   Starter.java                   запуск/остановка при старте IDE и горячей перезагрузке
   Tweaks.java                    поиск браузеров CC GUI, внедрение скрипта, обмен сообщениями

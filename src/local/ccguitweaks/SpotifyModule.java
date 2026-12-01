@@ -1,6 +1,7 @@
 package local.ccguitweaks;
 
 import com.intellij.openapi.application.PathManager;
+import com.intellij.openapi.util.SystemInfo;
 import com.intellij.ui.jcef.JBCefBrowserBase;
 import com.intellij.util.concurrency.AppExecutorUtil;
 
@@ -211,21 +212,53 @@ final class SpotifyModule {
     try {
       Path dir = Path.of(PathManager.getSystemPath(), "cc-gui-tweaks");
       Files.createDirectories(dir);
-      Path script = dir.resolve("helper.ps1");
-      try (InputStream in = SpotifyModule.class.getResourceAsStream("/cc-gui-tweaks/helper.ps1")) {
-        if (in == null) throw new IOException("нет helper.ps1 в плагине");
-        byte[] bytes = in.readAllBytes();
-        if (!Files.exists(script) || !Arrays.equals(Files.readAllBytes(script), bytes)) Files.write(script, bytes);
-      }
-      new ProcessBuilder("powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File", script.toString())
-          .directory(dir.toFile())
+      ProcessBuilder pb = SystemInfo.isWindows ? windowsHelper(dir) : linuxHelper(dir);
+      if (pb == null) return;
+      pb.directory(dir.toFile())
           .redirectOutput(ProcessBuilder.Redirect.DISCARD)
           .redirectError(ProcessBuilder.Redirect.DISCARD)
           .start();
-      Tweaks.LOG.info(Tweaks.P + "запущен хелпер " + script);
+      Tweaks.LOG.info(Tweaks.P + "запущен хелпер в " + dir);
     } catch (Exception e) {
       Tweaks.LOG.warn(Tweaks.P + "не удалось запустить хелпер", e);
     }
+  }
+
+  private static ProcessBuilder windowsHelper(Path dir) throws IOException {
+    Path script = extract(dir, "helper.ps1");
+    return new ProcessBuilder("powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File", script.toString());
+  }
+
+  private static ProcessBuilder linuxHelper(Path dir) throws IOException {
+    Path script = extract(dir, "helper_linux.py");
+    String python = findPython3();
+    if (python == null) {
+      Tweaks.LOG.warn(Tweaks.P + "python3 не найден — плеер Spotify недоступен на этой системе");
+      return null;
+    }
+    return new ProcessBuilder(python, script.toString());
+  }
+
+  private static String findPython3() {
+    for (String name : new String[] {"python3", "python"}) {
+      try {
+        Process p = new ProcessBuilder(name, "--version").redirectErrorStream(true).start();
+        if (p.waitFor(2, TimeUnit.SECONDS) && p.exitValue() == 0) return name;
+      } catch (Exception ignored) {
+        // пробуем следующее имя
+      }
+    }
+    return null;
+  }
+
+  private static Path extract(Path dir, String name) throws IOException {
+    Path script = dir.resolve(name);
+    try (InputStream in = SpotifyModule.class.getResourceAsStream("/cc-gui-tweaks/" + name)) {
+      if (in == null) throw new IOException("нет " + name + " в плагине");
+      byte[] bytes = in.readAllBytes();
+      if (!Files.exists(script) || !Arrays.equals(Files.readAllBytes(script), bytes)) Files.write(script, bytes);
+    }
+    return script;
   }
 
   private static void sleep(long ms) {

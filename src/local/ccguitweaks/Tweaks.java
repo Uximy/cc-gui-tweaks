@@ -2,7 +2,6 @@ package local.ccguitweaks;
 
 import com.intellij.ide.BrowserUtil;
 import com.intellij.openapi.diagnostic.Logger;
-import com.intellij.openapi.util.SystemInfo;
 import com.intellij.ui.jcef.JBCefBrowserBase;
 import com.intellij.util.concurrency.AppExecutorUtil;
 import org.cef.CefSettings;
@@ -75,7 +74,7 @@ public final class Tweaks {
   }
 
   static synchronized void start() {
-    if (running || !SystemInfo.isWindows) return;
+    if (running) return;
     try {
       js = resource("/cc-gui-tweaks/tweaks.js");
     } catch (IOException e) {
