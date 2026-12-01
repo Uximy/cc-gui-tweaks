@@ -96,6 +96,7 @@ public final class Tweaks {
     LimitsModule.apply();
     PerfJournal.apply();
     Updater.start();
+    UpdateSource.ensure();
     LOG.info(P + "запущен, версия " + Updater.currentVersion());
   }
 
