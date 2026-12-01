@@ -35,8 +35,10 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.ScheduledFuture;
@@ -416,9 +418,10 @@ final class SpotifyWeb {
   }
 
   /**
-   * Переход к треку №idx из очереди. Плейлист или альбом без перемешивания — запускаем контекст с этого трека;
-   * если так не вышло (трек добавлен в очередь вручную) или источник другой — пропускаем треки до него.
-   * При перемешивании не переключаем.
+   * Переход к треку №idx из очереди. Если трек точно есть в плейлисте или альбоме, который играет (и нет
+   * перемешивания), — запускаем этот контекст с него. Иначе (трек от автовоспроизведения после конца плейлиста,
+   * добавлен в очередь вручную, состав плейлиста не прочитать) пропускаем треки до него: Spotify на offset с
+   * треком не из контекста не ругается, а молча запускает плейлист с произвольного места.
    */
   private static void play(int idx, String uri) {
     String result;
@@ -430,7 +433,7 @@ final class SpotifyWeb {
       else {
         String dev = s.device() == null ? "" : "?device_id=" + enc(s.device());
         boolean inContext = false;
-        if (s.ctxUri() != null && ("playlist".equals(s.ctxType()) || "album".equals(s.ctxType())) && uri.matches("spotify:(track|episode):\\w+")) {
+        if (uri.matches("spotify:(track|episode):\\w+") && inContext(s.ctxType(), s.ctxUri(), uri)) {
           JsonObject body = new JsonObject();
           body.addProperty("context_uri", s.ctxUri());
           JsonObject off = new JsonObject();
@@ -457,6 +460,51 @@ final class SpotifyWeb {
       Tweaks.LOG.info(Tweaks.P + "Spotify Web API: переключение: " + e);
     }
     fetchQueue(result);
+  }
+
+  /** Состав последнего проверенного плейлиста или альбома: uri контекста, версия (snapshot_id) и треки. */
+  private record Members(String ctxUri, String version, Set<String> uris) {}
+
+  private static volatile Members members;
+  /** Больше треков не читаем: для огромных плейлистов трек за пределами просто включится пропуском. */
+  private static final int MEMBERS_MAX = 5000;
+
+  /** Точно ли трек есть в плейлисте/альбоме. Если узнать не удалось — false (тогда переключаем пропуском). */
+  private static boolean inContext(String ctxType, String ctxUri, String uri) {
+    if (ctxUri == null || !("playlist".equals(ctxType) || "album".equals(ctxType))) return false;
+    String id = ctxUri.substring(ctxUri.lastIndexOf(':') + 1);
+    if (!id.matches("[A-Za-z0-9]{10,40}")) return false;
+    try {
+      boolean playlist = "playlist".equals(ctxType);
+      String version = "album";
+      if (playlist) {
+        JsonObject p = get("/playlists/" + id + "?fields=snapshot_id");
+        version = p == null ? null : str(p, "snapshot_id");
+        if (version == null) return false;
+      }
+      Members m = members;
+      if (m == null || !m.ctxUri().equals(ctxUri) || !m.version().equals(version)) {
+        Set<String> uris = new HashSet<>();
+        int page = playlist ? 100 : 50;
+        for (int off = 0; off < MEMBERS_MAX; off += page) {
+          JsonObject r = get(playlist
+              ? "/playlists/" + id + "/tracks?fields=items(track(uri))&limit=100&offset=" + off
+              : "/albums/" + id + "/tracks?limit=50&offset=" + off);
+          if (r == null || !(r.get("items") instanceof JsonArray items) || items.isEmpty()) break;
+          for (JsonElement e : items) {
+            JsonObject t = e instanceof JsonObject o ? (playlist ? (o.get("track") instanceof JsonObject tr ? tr : null) : o) : null;
+            String u = t == null ? null : str(t, "uri");
+            if (u != null) uris.add(u);
+          }
+          if (items.size() < page) break;
+        }
+        members = m = new Members(ctxUri, version, uris);
+      }
+      return m.uris().contains(uri);
+    } catch (Exception e) {
+      Tweaks.LOG.info(Tweaks.P + "Spotify Web API: состав плейлиста: " + (e instanceof WebError w ? w.code : e.toString()));
+      return false;
+    }
   }
 
   private static void fetchUser() {
