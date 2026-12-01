@@ -41,6 +41,9 @@ CC GUI ничего не ломают.
 1. В IDE откройте **File → Settings → Plugins → ⚙ → Install Plugin from Disk…** и выберите `cc-gui-tweaks.jar`.
 2. Откройте окно CC GUI, затем его настройки (шестерёнка). В меню слева появится **CC GUI Tweaks**: включите нужные модули там.
 
+Дальше плагин обновляется сам, через обычную проверку обновлений IDE. При первом запуске он добавляет в **Settings → Plugins → ⚙ → Manage Plugin Repositories** адрес
+`https://github.com/Uximy/cc-gui-tweaks/releases/latest/download/updatePlugins.xml`. В IDE 2026.x он ещё и выбирает этот адрес источником обновлений для себя, но только если источник не выбран. Свой выбор плагин не навязывает: адрес, удалённый вручную, он обратно не добавит.
+
 Подробная инструкция для пользователей, с ответами на частые проблемы: [`dist/Как установить CC GUI Tweaks.txt`](dist/Как%20установить%20CC%20GUI%20Tweaks.txt).
 
 ## Сборка
@@ -53,7 +56,15 @@ python -I build.py
 
 # собрать и сразу поставить в IDE (папка конфига IDE)
 python -I build.py install "$APPDATA/JetBrains/WebStorm2026.3"
+
+# выпустить релиз на GitHub: cc-gui-tweaks.jar + updatePlugins.xml
+python -I build.py release
+
+# тесты build.py
+python -I -m unittest discover -s tests
 ```
+
+- `release` работает только с чистым рабочим деревом и коммитом, который уже есть на GitHub. Токен берётся из `GITHUB_TOKEN`, а если его нет — из учётных данных git (`git credential fill`). Релиз сначала создаётся черновиком, после загрузки обоих файлов публикуется, а при ошибке черновик удаляется. Поэтому `releases/latest` всегда указывает на релиз с файлами. Запросы идут через `curl`, токен передаётся ему через stdin.
 
 - Путь к IDE, с библиотеками которой идёт компиляция, задаётся переменной `IDE_HOME`. По умолчанию это `C:\Program Files\JetBrains\WebStorm 2024.3.2.1`.
 - Каждая сборка получает новую версию вида `1.0.ггММддччммсс`.
@@ -62,7 +73,8 @@ python -I build.py install "$APPDATA/JetBrains/WebStorm2026.3"
 ## Структура проекта
 
 ```
-build.py                         сборка и установка (без Gradle)
+build.py                         сборка, установка и релиз на GitHub (без Gradle)
+tests/test_build.py              тесты build.py (unittest)
 resources/
   META-INF/plugin.xml            описание плагина и подписки на события IDE
   cc-gui-tweaks/tweaks.js        всё, что видно на странице: плеер, лимиты, панель настроек, журнал кадров
@@ -79,6 +91,7 @@ src/local/ccguitweaks/
   RegistryTweaks.java            ключи реестра встроенного браузера IDE
   PerfJournal.java               журнал лагов и выгрузка логов в zip
   Updater.java                   горячая замена плагина без перезапуска IDE
+  UpdateSource.java              GitHub как источник обновлений плагина в IDE
 dist/                            файлы для раздачи: инструкция (и jar после сборки)
 docs/ARCHITECTURE.md             как всё устроено внутри
 ```

@@ -33,7 +33,7 @@ CC GUI при этом не меняется: ни его JAR, ни его фа�
    и при установке или обновлении без перезапуска.
 2. **`Tweaks.start()`** загружает `tweaks.js` из ресурсов и читает настройки (`Settings.load`). Затем включает
    Swing-таймер `scan()` раз в 2 с и вызывает `apply()` у модулей (`SpotifyModule`, `LimitsModule`,
-   `PerfJournal`) и `Updater.start()`.
+   `PerfJournal`), `Updater.start()` и `UpdateSource.ensure()`.
 3. **`scan()`** обходит окна IDE и ищет компоненты с client property `"JBCefBrowser.instance"`.
    В каждый новый браузер он вешает `CefLoadHandler`, который внедряет скрипт после каждой загрузки страницы,
    и `CefDisplayHandler`, который ловит сообщения консоли. Скрипт внедряется во **все** JCEF-браузеры, а
@@ -188,6 +188,21 @@ Java вызывает функции объекта `window.__cct`, которы
 - Лишние старые копии в `plugins/` удаляет уже новая версия при старте.
 - Плагин раньше назывался «Spotify Mini for CC GUI» (`local.spotify-mini.ccgui`). Его копии и папки тоже
   убираются, а `build.py` умеет обновлять поверх него.
+
+### `UpdateSource`: обновления с GitHub
+- Каждый релиз на GitHub (`build.py release`) содержит `cc-gui-tweaks.jar` и `updatePlugins.xml`. Это обычный
+  «custom plugin repository» IDE: `<plugin id url version>` с `since-build` из `plugin.xml`. Адрес
+  `releases/latest/download/updatePlugins.xml` всегда ведёт на файл последнего релиза.
+- При первом запуске `UpdateSource` добавляет этот адрес в `UpdateSettings.getStoredPluginHosts()` и ставит
+  флаг `ccGuiTweaks.repoAdded` в `PropertiesComponent`. Адрес, удалённый пользователем, плагин не возвращает.
+- С 2026.x у каждого плагина свой источник обновлений (`PluginUpdateSourceService`), и IDE ищет обновления
+  только в нём. У плагина, поставленного с диска, источника нет, поэтому обновления не находились, а выбор
+  источника в окне Plugins не сохранялся. Если источник не задан, `UpdateSource.PerPlugin` ставит наш
+  репозиторий. Выбор пользователя не трогает.
+- `PerPlugin` — отдельный вложенный класс: на IDE до 2026.x его загрузка падает с `LinkageError`, и это
+  глушится, не задевая первую часть.
+- Обновление из IDE ставит плагин динамически (как «Install Plugin from Disk»), дальше работает тот же
+  `Starter`/`Tweaks.start()`.
 
 ## `tweaks.js`: страница
 
