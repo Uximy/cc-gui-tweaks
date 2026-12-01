@@ -163,10 +163,10 @@
     '#cct-sp.cct-noly button.cct-ly{display:none}' +
     '#cct-lyrics .cct-qh b{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
     '#cct-lyrics .cct-yb{position:relative;flex:1;min-height:0;overflow-y:auto;padding:12px 16px 96px}' +
-    '#cct-lyrics .cct-yl{padding:3px 0;font-size:15px;line-height:1.4;font-weight:700;color:' + MUTED + ';cursor:pointer;transition:color .25s,opacity .25s}' +
+    '#cct-lyrics .cct-yl{padding:3px 0;margin:4px 0;font-size:15px;line-height:1.4;font-weight:700;color:' + MUTED + ';cursor:pointer;transform-origin:left center;transition:color .45s ease-out,opacity .45s ease-out,transform .45s cubic-bezier(.22,.8,.3,1),margin .45s cubic-bezier(.22,.8,.3,1)}' +
     '#cct-lyrics .cct-yl:hover{color:var(--text-secondary,#e0e0e0)}' +
     '#cct-lyrics .cct-yl.cct-past{color:var(--text-secondary,#e0e0e0);opacity:.45}' +
-    '#cct-lyrics .cct-yl.cct-cur{color:#1db954;opacity:1}' +
+    '#cct-lyrics .cct-yl.cct-cur{color:#1ed760;opacity:1;margin:14px 0;transform:scale(1.08)}' +
     '#cct-lyrics .cct-plain{padding-bottom:16px}' +
     '#cct-lyrics .cct-plain .cct-yl{font-size:13px;font-weight:400;color:var(--text-secondary,#e0e0e0);cursor:text;user-select:text;min-height:9px}' +
     '#cct-lyrics .cct-ye{padding:8px 0;color:' + MUTED + ';line-height:1.45}' +
