@@ -21,9 +21,8 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
-import urllib.error
-import urllib.request
 import zipfile
 from xml.sax.saxutils import escape, quoteattr
 
@@ -240,16 +239,29 @@ def github_token(env=os.environ, run=subprocess.run):
     raise SystemExit('нет токена GitHub: задай GITHUB_TOKEN или войди в GitHub через git (git push)')
 
 
-def _api(method, url, token, body, content_type):
-    req = urllib.request.Request(url, data=body, method=method, headers={
-        'Authorization': 'Bearer ' + token, 'Accept': 'application/vnd.github+json',
-        'User-Agent': 'cc-gui-tweaks-build', 'Content-Type': content_type})
+def _api(method, url, token, body, content_type, run=subprocess.run):
+    """Запрос к GitHub через curl: он берёт сертификаты из хранилища Windows (у Python в нём бывают дыры —
+    api.github.com падал с CERTIFICATE_VERIFY_FAILED). Токен уходит в curl через stdin (-K -), не в командной строке."""
+    cmd = ['curl', '-sS', '--fail-with-body', '--max-time', '300', '-X', method, '-K', '-',
+           '-H', 'Accept: application/vnd.github+json', '-H', 'User-Agent: cc-gui-tweaks-build',
+           '-H', 'Content-Type: ' + content_type]
+    tmp = None
     try:
-        with urllib.request.urlopen(req, timeout=120) as r:
-            data = r.read()
-    except urllib.error.HTTPError as e:
-        raise RuntimeError('GitHub %s %s → %s: %s' % (method, url, e.code, e.read().decode('utf-8', 'replace')[:500])) from None
-    return json.loads(data) if data else {}
+        if body is not None:
+            fd, tmp = tempfile.mkstemp(prefix='cct-')
+            with os.fdopen(fd, 'wb') as f:
+                f.write(body)
+            cmd += ['--data-binary', '@' + tmp]
+        cmd.append(url)
+        r = run(cmd, input=('header = "Authorization: Bearer %s"\n' % token).encode('utf-8'), capture_output=True)
+    finally:
+        if tmp:
+            os.remove(tmp)
+    data = r.stdout or b''
+    if r.returncode != 0:
+        err = (data.decode('utf-8', 'replace') + ' ' + (r.stderr or b'').decode('utf-8', 'replace')).strip()
+        raise RuntimeError('GitHub %s %s: %s' % (method, url, err.replace(token, '***')[:500]))
+    return json.loads(data) if data.strip() else {}
 
 
 def publish(version, sha, files, token, api=_api):

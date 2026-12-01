@@ -69,6 +69,39 @@ class Token(unittest.TestCase):
             build.github_token({}, fake_run({'credential': ''}))
 
 
+class Api(unittest.TestCase):
+    """Запросы идут через curl (системное хранилище сертификатов), токен — только через stdin."""
+
+    def run_api(self, stdout, code=0, body=b'{"x": 1}'):
+        seen = {}
+
+        def run(cmd, **kw):
+            seen['cmd'], seen['input'] = cmd, kw.get('input')
+            data_arg = [a for a in cmd if a.startswith('@')]
+            seen['body'] = open(data_arg[0][1:], 'rb').read() if data_arg else None
+            return subprocess.CompletedProcess(cmd, code, stdout=stdout, stderr=b'curl: (22) boom')
+
+        return seen, run
+
+    def test_api_token_only_in_stdin(self):
+        seen, run = self.run_api(b'{"id": 5}')
+        out = build._api('POST', 'https://api.github.com/x', 'SECRET', b'{"a":1}', 'application/json', run=run)
+        self.assertEqual(out, {'id': 5})
+        self.assertEqual(seen['cmd'][0], 'curl')
+        self.assertNotIn('SECRET', ' '.join(seen['cmd']))
+        self.assertIn(b'SECRET', seen['input'])
+        self.assertIn('POST', seen['cmd'])
+        self.assertIn('https://api.github.com/x', seen['cmd'])
+        self.assertEqual(seen['body'], b'{"a":1}')
+
+    def test_api_error_raises_without_token(self):
+        seen, run = self.run_api(b'{"message": "Bad credentials"}', code=22)
+        with self.assertRaises(RuntimeError) as cm:
+            build._api('GET', 'https://api.github.com/x', 'SECRET', None, 'application/json', run=run)
+        self.assertIn('Bad credentials', str(cm.exception))
+        self.assertNotIn('SECRET', str(cm.exception))
+
+
 class Publish(unittest.TestCase):
     def make_api(self, fail_on_upload=None):
         calls = []
