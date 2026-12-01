@@ -12,12 +12,23 @@ import org.jetbrains.annotations.NotNull;
 public final class Starter implements AppLifecycleListener, DynamicPluginListener {
   @Override
   public void appStarted() {
-    Tweaks.start();
+    startIfJcefAvailable();
   }
 
   @Override
   public void pluginLoaded(@NotNull IdeaPluginDescriptor plugin) {
-    if (isSelf(plugin)) Tweaks.start();
+    if (isSelf(plugin)) startIfJcefAvailable();
+  }
+
+  /** На платформах без встроенного/установленного JCEF внедрять скрипт некуда — тихо не стартуем. */
+  private static void startIfJcefAvailable() {
+    try {
+      Class.forName("org.cef.handler.CefDisplayHandler", false, Starter.class.getClassLoader());
+    } catch (ClassNotFoundException | NoClassDefFoundError e) {
+      Tweaks.LOG.warn(Tweaks.P + "JCEF недоступен, плагин не активируется");
+      return;
+    }
+    Tweaks.start();
   }
 
   @Override

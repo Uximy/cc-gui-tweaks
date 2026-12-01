@@ -3,7 +3,7 @@
   <name>CC GUI Tweaks</name>
   <version>1.0.0</version>
   <vendor url="https://github.com/Uximy">Uximy</vendor>
-  <idea-version since-build="253.29346.138"/>
+  <idea-version since-build="243"/>
   <description><![CDATA[
     Дополнения к чату CC GUI: мини-плеер Spotify (трек, обложка, перемотка, громкость, очередь, текст песни),
     бар лимитов Claude (5-часовое окно и недельные лимиты), режим производительности (останавливает бесконечные
@@ -13,7 +13,9 @@
   ]]></description>
 
   <depends>com.intellij.modules.platform</depends>
-  <depends>com.intellij.modules.jcef</depends>
+  <!-- С 2025.3 (253+) JCEF вынесен в отдельный встроенный плагин: без этой зависимости классы org.cef не видны.
+       На 251/252 такого модуля нет (JCEF в ядре) — необязательная зависимость там просто игнорируется. -->
+  <depends optional="true" config-file="cc-gui-tweaks-jcef.xml">com.intellij.modules.jcef</depends>
 
   <applicationListeners>
     <listener class="local.ccguitweaks.Starter" topic="com.intellij.ide.AppLifecycleListener"/>
