@@ -22,7 +22,8 @@ CC GUI при этом не меняется: ни его JAR, ни его фа�
  └────────────────────────────┘                                  └──────────────────────────┘
         │ HTTP localhost:43117
         ▼
-   helper.ps1 (PowerShell): SMTC Windows + микшер громкости
+   helper.ps1 (Windows, PowerShell): SMTC + микшер громкости
+   helper_linux.py (Linux, Python): MPRIS2/D-Bus + pactl
 ```
 
 ## Жизненный цикл
@@ -109,18 +110,29 @@ Java вызывает функции объекта `window.__cct`, которы
 ## Модули на стороне Java
 
 ### `SpotifyModule`: плеер
-- При включении он распаковывает `helper.ps1` в `<system>/cc-gui-tweaks/` и запускает
-  `powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden`.
+- При включении он распаковывает нужный хелпер в `<system>/cc-gui-tweaks/` и запускает его:
+  на Windows — `helper.ps1` через `powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden`,
+  на Linux — `helper_linux.py` через `python3` (или `python`, если `python3` не найден в `PATH`;
+  если не найден ни один, плеер остаётся выключенным и это пишется в `idea.log`).
 - Затем раз в 1,5 с опрашивает `GET /now` и рассылает результат страницам. Обложку берёт через `GET /cover?k=…`.
 - При выключении шлёт `POST /quit`. Если хелпер никто не спрашивает 90 с (например, IDE закрыли), он выходит сам.
+- Оба хелпера отвечают на один и тот же HTTP-контракт, поэтому Java-сторона (`SpotifyModule`) не знает,
+  какая ОС под ней работает — только `ensureHelper()` выбирает, какой скрипт распаковать и чем его запустить.
 
-### `helper.ps1`: хелпер
+### `helper.ps1` / `helper_linux.py`: хелперы
 - HTTP-сервер только на `localhost:43117`. Второй экземпляр сразу выходит, потому что порт занят.
-- Трек, позицию и команды он берёт из системной медиа-сессии Windows
-  (`GlobalSystemMediaTransportControlsSessionManager`, сессия Spotify).
-- Громкость берёт из микшера Windows (Core Audio через `Add-Type` с C# 5).
-- Эндпоинты: `/now`, `/cover`, `/cmd?c=toggle|next|prev`, `/seek?ms=`, `/vol?v=0..100`, `/mute?m=0|1`, `/quit`.
-- Пишет свой лог `helper.log` рядом с собой (до 256 КБ).
+- Эндпоинты одинаковые на обеих платформах: `/now`, `/cover`, `/cmd?c=toggle|next|prev`, `/seek?ms=`,
+  `/vol?v=0..100`, `/mute?m=0|1`, `/quit`. Пишут свой лог `helper.log` рядом с собой (до 256 КБ).
+- **Windows (`helper.ps1`):** трек, позицию и команды берёт из системной медиа-сессии
+  (`GlobalSystemMediaTransportControlsSessionManager`, сессия Spotify). Громкость — из микшера Windows
+  (Core Audio через `Add-Type` с C# 5).
+- **Linux (`helper_linux.py`):** трек, позицию и команды берёт из MPRIS2 (`org.mpris.MediaPlayer2.spotify`
+  на сессионной шине D-Bus) через `gdbus call`/`gdbus call ... Properties.Get` — без сторонних pip-пакетов,
+  чтобы не требовать от пользователя ничего, кроме `python3` и пакета `dbus` (обычно уже стоит на любом
+  Ubuntu с GUI). Громкость — через `pactl list sink-inputs` / `pactl set-sink-input-volume` по
+  `application.name = "Spotify"` (работает и на чистом PulseAudio, и на PipeWire с `pipewire-pulse`).
+  Обложка (`mpris:artUrl`) может быть как `file://`-путём в локальном кеше Spotify, так и `https://`-ссылкой —
+  хелпер обрабатывает оба случая.
 
 ### `SpotifyWeb`: очередь и плейлист
 - Медиа-сессия Windows очередь не отдаёт, поэтому используется Spotify Web API.

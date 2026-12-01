@@ -13,9 +13,11 @@ CC GUI Tweaks — дополнения к чату CC GUI в IDE JetBrains
 
 ЧТО НУЖНО
 ─────────
-  1. Windows 10/11. Плеер Spotify и лимиты работают только на Windows.
-  2. IDE от JetBrains 2024.3 или новее: WebStorm, IntelliJ IDEA, PyCharm, Rider и т. д.
-     (проверено на WebStorm 2026.3).
+  1. Windows 10/11 или Linux. На Linux для плеера Spotify нужны программы gdbus и pactl
+     (на Ubuntu с обычным рабочим столом они уже стоят) и python3 в PATH.
+  2. IDE от JetBrains 2025.3.1 или новее: WebStorm, IntelliJ IDEA, PyCharm, Rider и т. д.
+     (проверено на WebStorm 2026.3). На более старых версиях IDE плагин не установится —
+     попросит модуль «com.intellij.modules.jcef», это нормально, обновите IDE.
   3. Плагин «CC GUI (Claude, Codex and More)» от MossX — без него этот плагин ничего не делает.
   4. Для лимитов — Claude Code, в который вы вошли через подписку Claude (Pro/Max).
   5. Для плеера — приложение Spotify для компьютера.
@@ -99,6 +101,8 @@ Spotify
   • Нет раздела «CC GUI Tweaks» в настройках CC GUI — проверьте, что плагин включён
     в Settings → Plugins → Installed, и переоткройте окно CC GUI (или перезапустите IDE).
   • Плеер пишет, что Spotify ничего не играет, — запустите трек в приложении Spotify.
+  • На Linux плеер не запускается — проверьте, что в системе есть python3, gdbus и pactl
+    (в терминале: python3 --version, gdbus --version, pactl --version).
   • Лимиты: «нет входа Claude Code» — войдите в Claude Code (команда /login) через подписку Claude.
   • Лимиты: ошибка 429 — Anthropic просит реже спрашивать; плагин сам подождёт
     и повторит позже.

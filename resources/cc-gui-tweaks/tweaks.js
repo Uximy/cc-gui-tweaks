@@ -1493,7 +1493,7 @@
       '<div class="cct-mod" data-mod="spotify" data-pane="spotify" role="tabpanel">' +
       '<div class="cct-head"><span class="codicon codicon-music"></span><span class="cct-label">Spotify</span></div>' +
       '<p class="cct-hint">Мини-плеер над полем ввода: трек, обложка (клик — показать целиком), пауза и переключение треков, ' +
-      'перемотка (клик или перетаскивание по полосе внизу карточки), громкость Spotify в микшере Windows, очередь и плейлист, ' +
+      'перемотка (клик или перетаскивание по полосе внизу карточки), громкость Spotify в системном микшере, очередь и плейлист, ' +
       'текст песни, который идёт за треком. Текст берётся из открытой базы lrclib.net: когда панель текста открыта, туда уходят ' +
       'название трека, исполнитель и альбом.</p>' +
       toggle('spotify', 'enabled', 'Показывать плеер') +
@@ -1723,7 +1723,7 @@
   function renderPanelStatus() {
     if (!panel || !S) return;
     if (!spRaw) status('spotify', '', 'loading', 'Запускаем помощник плеера…');
-    else if (!spRaw.ok) status('spotify', 'bad', 'warning', 'Медиа-сессии Windows сейчас недоступны');
+    else if (!spRaw.ok) status('spotify', 'bad', 'warning', 'Медиа-сессия сейчас недоступна');
     else if (!st) status('spotify', '', 'circle-large-outline', 'Spotify ничего не играет');
     else status('spotify', 'ok', 'pass', (st.status === 'Playing' ? 'Играет: ' : 'Пауза: ') + st.title + (st.artist ? ' — ' + st.artist : '') +
       (localVol >= 0 ? ' · громкость ' + localVol + '%' : ''));
