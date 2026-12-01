@@ -263,11 +263,11 @@ def publish(version, sha, files, token, api=_api):
         for path, name, ctype in files:
             with open(path, 'rb') as f:
                 api('POST', upload + '?name=' + name, token, f.read(), ctype)
-        api('PATCH', base + '/' + str(rel['id']), token, json.dumps({'draft': False}).encode('utf-8'), 'application/json')
+        done = api('PATCH', base + '/' + str(rel['id']), token, json.dumps({'draft': False}).encode('utf-8'), 'application/json')
     except BaseException:
         api('DELETE', base + '/' + str(rel['id']), token, None, 'application/json')
         raise
-    return rel['html_url']
+    return done.get('html_url') or rel['html_url']  # у черновика ссылка «untagged-…», у опубликованного — по тегу
 
 
 def release():

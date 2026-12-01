@@ -77,9 +77,11 @@ class Publish(unittest.TestCase):
             calls.append((method, url, body))
             if method == 'POST' and url.endswith('/releases'):
                 return {'id': 7, 'upload_url': 'https://uploads.github.com/repos/Uximy/cc-gui-tweaks/releases/7/assets{?name,label}',
-                        'html_url': 'https://github.com/Uximy/cc-gui-tweaks/releases/tag/v1.0.1'}
+                        'html_url': 'https://github.com/Uximy/cc-gui-tweaks/releases/tag/untagged-123'}
             if 'uploads.github.com' in url and fail_on_upload and fail_on_upload in url:
                 raise OSError('upload failed')
+            if method == 'PATCH':
+                return {'html_url': 'https://github.com/Uximy/cc-gui-tweaks/releases/tag/v1.0.1'}
             return {}
 
         api.calls = calls
