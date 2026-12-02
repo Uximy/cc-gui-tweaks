@@ -84,8 +84,18 @@ Spotify
 
 ОБНОВЛЕНИЕ
 ──────────
-Новый cc-gui-tweaks.jar ставится так же: Settings → Plugins → ⚙ → Install Plugin from Disk.
-Старая версия заменится сама, настройки сохранятся.
+Плагин обновляется сам, как плагины из Marketplace: когда выходит новая версия,
+IDE предлагает её установить (Settings → Plugins, или вручную: ⚙ → Check for Updates).
+Перезапуск не нужен, настройки сохранятся.
+
+Обновления приходят с GitHub. Плагин сам добавляет этот адрес в
+Settings → Plugins → ⚙ → Manage Plugin Repositories:
+  https://github.com/Uximy/cc-gui-tweaks/releases/latest/download/updatePlugins.xml
+Если удалить адрес оттуда, плагин не вернёт его, и обновления приходить перестанут.
+
+Можно обновить и вручную: скачать cc-gui-tweaks.jar со страницы
+https://github.com/Uximy/cc-gui-tweaks/releases и поставить так же, как при установке
+(⚙ → Install Plugin from Disk). Старая версия заменится сама.
 
 
 УДАЛЕНИЕ

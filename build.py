@@ -2,6 +2,11 @@
 
   python -I build.py                 — собрать build/cc-gui-tweaks.jar
   python -I build.py install <cfg>   — собрать и поставить (cfg — папка конфига IDE, напр. %APPDATA%/JetBrains/WebStorm2026.3)
+  python -I build.py release         — собрать и выпустить релиз на GitHub (jar + updatePlugins.xml)
+
+Релиз: IDE берёт обновления из UPDATES_URL — GitHub перенаправляет его на updatePlugins.xml последнего релиза,
+а в нём ссылка на jar того же релиза. Перед выпуском код должен быть закоммичен и запушен. Токен — из GITHUB_TOKEN
+или из сохранённого входа git для github.com.
 
 Если IDE запущена, плагин обновляется без перезапуска: JAR кладётся в <cfg>/cc-gui-tweaks/update/,
 работающая версия его подхватывает и перезагружает себя (см. Updater.java). Если IDE закрыта — обычная установка.
@@ -10,13 +15,16 @@
 обновлений: старый Updater выгружает себя и ставит CC GUI Tweaks, а тот при старте убирает старые копии.
 """
 import glob
+import json
 import os
 import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import zipfile
+from xml.sax.saxutils import escape, quoteattr
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 IDE = os.environ.get('IDE_HOME', r'C:\Program Files\JetBrains\WebStorm 2024.3.2.1')
@@ -25,6 +33,10 @@ JAR = os.path.join(OUT, 'cc-gui-tweaks.jar')
 NAME = 'cc-gui-tweaks'
 ID = 'local.cc-gui-tweaks'
 LEGACY = 'spotify-mini-ccgui'
+REPO = 'Uximy/cc-gui-tweaks'
+UPDATES_URL = 'https://github.com/' + REPO + '/releases/latest/download/updatePlugins.xml'
+PLUGIN_XML = os.path.join(HERE, 'resources', 'META-INF', 'plugin.xml')
+UPDATE_XML = os.path.join(OUT, 'updatePlugins.xml')
 
 
 def build():
@@ -181,7 +193,117 @@ def install(cfg, version):
     print('установлен', dst, '(IDE закрыта — подхватится при запуске)')
 
 
+def since_build(plugin_xml):
+    m = re.search(r'since-build="([^"]+)"', plugin_xml)
+    assert m, 'нет since-build в plugin.xml'
+    return m.group(1)
+
+
+def jar_url(version):
+    return 'https://github.com/%s/releases/download/v%s/%s.jar' % (REPO, version, NAME)
+
+
+def update_xml(version, since, name, description):
+    """Свой репозиторий плагинов IntelliJ из одного плагина — его читает IDE при проверке обновлений."""
+    return ('<?xml version="1.0" encoding="UTF-8"?>\n<plugins>\n'
+            '  <plugin id=%s url=%s version=%s>\n'
+            '    <idea-version since-build=%s/>\n'
+            '    <name>%s</name>\n'
+            '    <description>%s</description>\n'
+            '  </plugin>\n</plugins>\n') % (quoteattr(ID), quoteattr(jar_url(version)), quoteattr(version),
+                                            quoteattr(since), escape(name), escape(description))
+
+
+def _git(run, *args, **kw):
+    return run(['git', *args], cwd=HERE, capture_output=True, text=True, encoding='utf-8', **kw)
+
+
+def preflight(run=subprocess.run):
+    """Релиз должен соответствовать коду на GitHub: всё закоммичено, HEAD есть на удалённой ветке."""
+    if _git(run, 'status', '--porcelain').stdout.strip():
+        raise SystemExit('есть незакоммиченные изменения — закоммить их и запушь, потом release')
+    _git(run, 'fetch', '--quiet')
+    if not _git(run, 'branch', '-r', '--contains', 'HEAD').stdout.strip():
+        raise SystemExit('текущий коммит не запушен на GitHub — сначала git push, потом release')
+
+
+def github_token(env=os.environ, run=subprocess.run):
+    """GITHUB_TOKEN, иначе сохранённый вход git для github.com. Токен никуда не печатается."""
+    if env.get('GITHUB_TOKEN'):
+        return env['GITHUB_TOKEN']
+    out = _git(run, 'credential', 'fill', input='protocol=https\nhost=github.com\n\n',
+               env={**os.environ, 'GIT_TERMINAL_PROMPT': '0', 'GCM_INTERACTIVE': 'never'}).stdout
+    for line in out.splitlines():
+        if line.startswith('password='):
+            return line[len('password='):]
+    raise SystemExit('нет токена GitHub: задай GITHUB_TOKEN или войди в GitHub через git (git push)')
+
+
+def _api(method, url, token, body, content_type, run=subprocess.run):
+    """Запрос к GitHub через curl: он берёт сертификаты из хранилища Windows (у Python в нём бывают дыры —
+    api.github.com падал с CERTIFICATE_VERIFY_FAILED). Токен уходит в curl через stdin (-K -), не в командной строке."""
+    cmd = ['curl', '-sS', '--fail-with-body', '--max-time', '300', '-X', method, '-K', '-',
+           '-H', 'Accept: application/vnd.github+json', '-H', 'User-Agent: cc-gui-tweaks-build',
+           '-H', 'Content-Type: ' + content_type]
+    tmp = None
+    try:
+        if body is not None:
+            fd, tmp = tempfile.mkstemp(prefix='cct-')
+            with os.fdopen(fd, 'wb') as f:
+                f.write(body)
+            cmd += ['--data-binary', '@' + tmp]
+        cmd.append(url)
+        r = run(cmd, input=('header = "Authorization: Bearer %s"\n' % token).encode('utf-8'), capture_output=True)
+    finally:
+        if tmp:
+            os.remove(tmp)
+    data = r.stdout or b''
+    if r.returncode != 0:
+        err = (data.decode('utf-8', 'replace') + ' ' + (r.stderr or b'').decode('utf-8', 'replace')).strip()
+        raise RuntimeError('GitHub %s %s: %s' % (method, url, err.replace(token, '***')[:500]))
+    return json.loads(data) if data.strip() else {}
+
+
+def publish(version, sha, files, token, api=_api):
+    """Черновик → загрузка файлов → публикация. «latest» никогда не указывает на релиз без файлов."""
+    base = 'https://api.github.com/repos/' + REPO + '/releases'
+    rel = api('POST', base, token, json.dumps({
+        'tag_name': 'v' + version, 'target_commitish': sha, 'name': 'CC GUI Tweaks ' + version,
+        'body': 'Обновления в IDE: ' + UPDATES_URL, 'draft': True}).encode('utf-8'), 'application/json')
+    upload = rel['upload_url'].split('{')[0]
+    try:
+        for path, name, ctype in files:
+            with open(path, 'rb') as f:
+                api('POST', upload + '?name=' + name, token, f.read(), ctype)
+        done = api('PATCH', base + '/' + str(rel['id']), token, json.dumps({'draft': False}).encode('utf-8'), 'application/json')
+    except BaseException:
+        api('DELETE', base + '/' + str(rel['id']), token, None, 'application/json')
+        raise
+    return done.get('html_url') or rel['html_url']  # у черновика ссылка «untagged-…», у опубликованного — по тегу
+
+
+def release():
+    preflight()
+    token = github_token()
+    sha = _git(subprocess.run, 'rev-parse', 'HEAD').stdout.strip()
+    version = build()
+    xml = open(PLUGIN_XML, encoding='utf-8').read()
+    name = re.search(r'<name>([^<]*)</name>', xml).group(1).strip()
+    desc = ' '.join(re.search(r'<!\[CDATA\[(.*?)\]\]>', xml, re.S).group(1).split())
+    with open(UPDATE_XML, 'w', encoding='utf-8') as f:
+        f.write(update_xml(version, since_build(xml), name, desc))
+    os.makedirs(os.path.join(HERE, 'dist'), exist_ok=True)
+    shutil.copyfile(JAR, os.path.join(HERE, 'dist', NAME + '.jar'))
+    url = publish(version, sha, [(JAR, NAME + '.jar', 'application/java-archive'),
+                                 (UPDATE_XML, 'updatePlugins.xml', 'application/xml')], token)
+    print('релиз', version, 'опубликован:', url)
+    print('адрес для IDE:', UPDATES_URL)
+
+
 if __name__ == '__main__':
+    if len(sys.argv) > 1 and sys.argv[1] == 'release':
+        release()
+        sys.exit()
     v = build()
     if len(sys.argv) > 2 and sys.argv[1] == 'install':
         install(sys.argv[2], v)
