@@ -51,6 +51,10 @@ final class Settings {
     JsonObject models = new JsonObject();
     models.addProperty("enabled", false);    // полный список моделей Claude в выборе модели CC GUI (сам список — в tweaks.js)
     all.add("models", models);
+    JsonObject chats = new JsonObject();
+    chats.addProperty("enabled", false);     // не давать Claude Code удалять старые чаты (cleanupPeriodDays, см. ChatsModule)
+    chats.addProperty("days", 3650);
+    all.add("chats", chats);
     return all;
   }
 

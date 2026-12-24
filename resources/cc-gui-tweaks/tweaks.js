@@ -262,6 +262,11 @@
     '#cct-panel .cct-in{width:290px;max-width:100%;box-sizing:border-box;padding:5px 8px;border:1px solid var(--border-secondary);border-radius:4px;' +
     'background:var(--bg-tertiary);color:var(--text-primary);font:12px var(--cc-gui-code-font-family,monospace);outline:none}' +
     '#cct-panel .cct-in:focus{border-color:var(--accent-primary)}' +
+    '#cct-panel .cct-cd{flex-wrap:wrap}' +
+    '#cct-panel .cct-cd .cct-in{width:90px}' +
+    '#cct-panel .cct-cd select.cct-in{width:auto}' +
+    '#cct-panel .cct-cd small{font-size:11px;color:var(--text-tertiary)}' +
+    '#cct-panel .cct-cd small.cct-err{color:var(--color-error,#f14c4c)}' +
     '#cct-panel .cct-btn{padding:5px 14px;border:1px solid var(--accent-primary);border-radius:4px;background:var(--accent-primary);color:#fff;font-size:12px;cursor:pointer}' +
     '#cct-panel .cct-btn:hover{filter:brightness(1.1)}' +
     '#cct-panel .cct-btn.cct-btn2{background:transparent;color:var(--text-secondary);border-color:var(--border-secondary)}' +
@@ -321,6 +326,7 @@
     '#cct-panel .cct-reg .cct-btn:disabled{opacity:.45;cursor:default;filter:none}' +
     '#cct-panel .cct-btn.cct-warnbtn{background:#c4314b;border-color:#c4314b}' +
     '#cct-panel .cct-off .cct-reg .cct-status{display:flex}' +
+    '#cct-panel .cct-off .cct-status[data-s="chats"]{display:flex}' +
     // журнал лагов: тот же блок, работает и при выключенном режиме производительности
     '#cct-panel .cct-jr .cct-btns{margin-top:8px}' +
     '#cct-panel .cct-jr .cct-status span:last-child{overflow-wrap:anywhere}' +
@@ -351,6 +357,7 @@
   var lyEl = null, lyData = null, lyKey = null, lyIdx = -2, lyUser = 0, lyAsked = 0;   // панель текста песни
   var perfEl = null, perfSheets = -1, perfCount = 0;
   var jrSt = null, jrAsk = 0, jrOn = false, jrObs = null, jrBuf = [], jrFlushAt = 0, jrLastTick = 0, jrMin = null, jrNodes = 0, jrNodesAt = 0;   // журнал лагов
+  var chatSt = null;              // срок хранения чатов от плагина: значение cleanupPeriodDays, наше ли оно, сколько переписок на диске
   var regSt = null, regAsk = 0;   // ключи реестра IDE от плагина; таймер подтверждения перезапуска   // режим производительности: свой <style>, сколько листов было при разборе, сколько правил погашено   // переключение на трек из очереди: номер строки, таймер, сообщение
   var nav, navGroup, panel, pg = {}, pageOn = false;
 
@@ -389,7 +396,7 @@
     document.addEventListener('click', onDocClick, true);
     document.addEventListener('keydown', onKey, true);
 
-    window.__cct = { settings: onSettings, spotify: onSpotify, limits: onLimits, queue: onQueue, lyrics: onLyrics, spotifyWeb: onSpotifyWeb, registry: onRegistry, journal: onJournal };
+    window.__cct = { settings: onSettings, spotify: onSpotify, limits: onLimits, queue: onQueue, lyrics: onLyrics, spotifyWeb: onSpotifyWeb, registry: onRegistry, journal: onJournal, chats: onChats };
     window.__cctStop = stop;
     timer = setInterval(tick, 500);
     tick();
@@ -1266,6 +1273,58 @@
   }
 
   // ======================================================================================
+  //  Чаты: Claude Code удаляет переписки старше cleanupPeriodDays (30 дней), а CC GUI читает историю именно из них
+  // ======================================================================================
+
+  function onChats(d) {
+    chatSt = d;
+    renderChats();
+  }
+
+  function years(days) {
+    if (days >= 36500) return 'бессрочно (100 лет)';
+    if (days % 365 === 0) { var y = days / 365; return y + ' ' + plural(y, 'год', 'года', 'лет'); }
+    return days + ' ' + plural(days, 'день', 'дня', 'дней');
+  }
+
+  // Свой срок: целое число дней или лет, итог — от 1 до 36500 дней (так же ограничивает и плагин).
+  function chatDaysApply() {
+    var raw = pg.cdN.value.trim(), n = Number(raw);
+    if (!/^[0-9]+$/.test(raw) || !n) { chatDaysMsg('Введите целое число больше нуля', true); pg.cdN.focus(); return; }
+    var days = pg.cdU.value === 'y' ? n * 365 : n;
+    if (days > 36500) { chatDaysMsg('Больше 100 лет (36500 дней) поставить нельзя', true); pg.cdN.focus(); return; }
+    chatDaysMsg('');
+    pg.cdN.blur();
+    change('chats', 'days', days);
+  }
+
+  function chatDaysMsg(text, bad) {
+    pg.cdMsg.textContent = text || 'от 1 дня до 100 лет (36500 дней)';
+    pg.cdMsg.classList.toggle('cct-err', !!bad);
+  }
+
+  function renderChats() {
+    if (!panel || !S) return;
+    var days = num('chats', 'days', 3650), busy = document.activeElement === pg.cdN || document.activeElement === pg.cdU;
+    if (!busy && !pg.cdMsg.classList.contains('cct-err')) {
+      var y = days % 365 === 0;
+      pg.cdU.value = y ? 'y' : 'd';
+      pg.cdN.value = y ? days / 365 : days;
+    }
+    var d = chatSt;
+    if (!d) { status('chats', '', 'loading', 'Проверяем настройки Claude Code…'); return; }
+    var disk = d.count ? ' · на диске ' + d.count + ' ' + plural(d.count, 'переписка', 'переписки', 'переписок') +
+      (d.oldest ? ', самая старая от ' + new Date(d.oldest).toLocaleDateString('ru-RU') : '') : '';
+    if (d.error) status('chats', 'bad', 'warning', d.error);
+    else if (opt('chats', 'enabled') && d.ours && d.value < 30) status('chats', 'bad', 'warning', 'Claude Code хранит чаты всего ' + years(d.value) +
+      ' — меньше, чем по умолчанию (30 дней): старые чаты будут удаляться быстрее' + disk);
+    else if (opt('chats', 'enabled') && d.ours) status('chats', 'ok', 'pass', 'Claude Code хранит чаты ' + years(d.value) + disk);
+    else if (opt('chats', 'enabled')) status('chats', '', 'loading', 'Записываем срок в settings.json…');
+    else if (typeof d.value === 'number') status('chats', '', 'circle-large-outline', (d.value >= 36500 ? 'Claude Code хранит чаты ' : 'Claude Code удаляет чаты старше ') + years(d.value) + disk);
+    else status('chats', 'bad', 'warning', 'Claude Code удаляет чаты старше 30 дней (значение по умолчанию)' + disk);
+  }
+
+  // ======================================================================================
   //  Производительность
   // ======================================================================================
   // Чат рисуется встроенным Chromium вне экрана, и каждый кадр копируется в окно IDE. Бесконечные
@@ -1541,7 +1600,7 @@
 
   // Вкладки страницы настроек: [ключ, значок, подпись]. Выбранная запоминается в localStorage страницы.
   var TABS = [['spotify', 'music', 'Spotify'], ['limits', 'dashboard', 'Лимиты'], ['models', 'hubot', 'Модели'],
-    ['perf', 'zap', 'Производительность'], ['about', 'info', 'О плагине']];
+    ['chats', 'history', 'Чаты'], ['perf', 'zap', 'Производительность'], ['about', 'info', 'О плагине']];
   var TAB_KEY = 'cctTab';
 
   function savedTab() {
@@ -1646,6 +1705,25 @@
       '<div class="cct-status" data-s="models"></div>' +
       '</div>' +
 
+      '<div class="cct-mod" data-mod="chats" data-pane="chats" role="tabpanel">' +
+      '<div class="cct-head"><span class="codicon codicon-history"></span><span class="cct-label">Хранение чатов</span></div>' +
+      '<p class="cct-hint">CC GUI не хранит историю сам — он показывает переписки Claude Code из ~/.claude/projects, ' +
+      'а Claude Code при каждом запуске молча удаляет те, что старше 30 дней. Модуль ставит в ~/.claude/settings.json срок подольше ' +
+      '(ключ cleanupPeriodDays) и больше ничего в файле не меняет. Срок действует и на Claude Code в терминале. ' +
+      'Уже удалённые чаты не вернуть. При выключении вернётся прежнее значение — и старые чаты снова начнут удаляться.</p>' +
+      toggle('chats', 'enabled', 'Не удалять старые чаты') +
+      '<div class="cct-sub"><div class="cct-row"><span>Хранить</span><div class="cct-seg" data-m="chats" data-k="days">' +
+      '<button type="button" data-v="365">1 год</button><button type="button" data-v="1825">5 лет</button><button type="button" data-v="3650">10 лет</button><button type="button" data-v="36500">Навсегда</button>' +
+      '</div></div>' +
+      '<div class="cct-row cct-cd"><span>Свой срок</span>' +
+      '<input class="cct-in" type="number" min="1" max="36500" step="1" data-cd="n" aria-label="Свой срок хранения чатов">' +
+      '<select class="cct-in" data-cd="u" aria-label="Единица срока"><option value="d">дней</option><option value="y">лет</option></select>' +
+      '<button type="button" class="cct-btn" data-cd="ok">Применить</button>' +
+      '<small data-cd="msg">от 1 дня до 100 лет (36500 дней)</small></div>' +
+      '</div>' +
+      '<div class="cct-status" data-s="chats"></div>' +
+      '</div>' +
+
       '<div class="cct-mod" data-mod="perf" data-pane="perf" role="tabpanel">' +
       '<div class="cct-head"><span class="codicon codicon-zap"></span><span class="cct-label">Производительность</span></div>' +
       '<p class="cct-hint">Чат CC GUI рисуется встроенным Chromium в отдельном процессе, и каждый кадр копируется в окно IDE. ' +
@@ -1697,7 +1775,14 @@
     pg.segs = panel.querySelectorAll('.cct-seg[data-m]');
     pg.ver = panel.querySelector('.cct-ver');
     pg.web = panel.querySelector('.cct-web');
-    pg.cid = panel.querySelector('.cct-in');
+    pg.cid = panel.querySelector('.cct-web .cct-in');
+    pg.cdN = panel.querySelector('[data-cd="n"]');
+    pg.cdU = panel.querySelector('[data-cd="u"]');
+    pg.cdMsg = panel.querySelector('[data-cd="msg"]');
+    panel.querySelector('[data-cd="ok"]').addEventListener('click', chatDaysApply);
+    pg.cdN.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); chatDaysApply(); } });
+    pg.cdN.addEventListener('input', function () { chatDaysMsg(''); });
+    pg.cdU.addEventListener('change', function () { chatDaysMsg(''); });
     pg.web.addEventListener('click', onWebClick);
     pg.reg = panel.querySelector('.cct-reg:not(.cct-jr)');
     pg.jr = panel.querySelector('.cct-jr');
@@ -1812,7 +1897,7 @@
       inp.checked = opt(inp.getAttribute('data-m'), inp.getAttribute('data-k'));
       inp.disabled = !S;
     }
-    ['spotify', 'limits', 'perf', 'models'].forEach(function (m) {
+    ['spotify', 'limits', 'perf', 'models', 'chats'].forEach(function (m) {
       panel.querySelector('[data-mod="' + m + '"]').classList.toggle('cct-off', !opt(m, 'enabled'));
       var tb = panel.querySelector('.cct-tab[data-tab="' + m + '"]');
       tb.classList.toggle('cct-on', opt(m, 'enabled'));
@@ -1823,9 +1908,10 @@
     renderReg();
     renderJournal();
     renderModels();
+    renderChats();
     var iv = S && S.limits ? S.limits.interval : 60;
     Array.prototype.forEach.call(pg.segs, function (seg) {
-      var m = seg.getAttribute('data-m'), k = seg.getAttribute('data-k'), v = num(m, k, m === 'limits' ? iv : 1);
+      var m = seg.getAttribute('data-m'), k = seg.getAttribute('data-k'), v = num(m, k, m === 'limits' ? iv : m === 'chats' ? 3650 : 1);
       Array.prototype.forEach.call(seg.children, function (b) { b.classList.toggle('cct-sel', +b.getAttribute('data-v') === v); });
     });
     pg.ver.textContent = S && S.meta ? 'Версия ' + S.meta.version : 'Ждём ответ плагина…';

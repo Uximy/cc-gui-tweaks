@@ -95,6 +95,7 @@ public final class Tweaks {
     SpotifyModule.apply();
     LimitsModule.apply();
     PerfJournal.apply();
+    ChatsModule.apply();
     Updater.start();
     UpdateSource.ensure();
     LOG.info(P + "запущен, версия " + Updater.currentVersion());
@@ -206,6 +207,7 @@ public final class Tweaks {
       });
       RegistryTweaks.onReady(b);
       PerfJournal.onReady(b);
+      ChatsModule.onReady(b);
     } else if (msg.startsWith("set:")) {
       if (!Settings.update(msg.substring(4))) return;
       broadcast("window.__cct&&__cct.settings(" + Settings.forPage() + ")");
@@ -214,6 +216,7 @@ public final class Tweaks {
         SpotifyWeb.onSettings();
         LimitsModule.apply();
         PerfJournal.apply();
+        ChatsModule.apply();
       });
     } else if (msg.startsWith("perflog:")) {
       PerfJournal.append(msg.substring(8));
