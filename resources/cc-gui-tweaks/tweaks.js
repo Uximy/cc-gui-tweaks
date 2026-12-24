@@ -232,6 +232,11 @@
     '#cct-panel .cct-tl{font-size:13px;color:var(--text-secondary)}' +
     '#cct-panel .cct-sub{margin:4px 0 0 18px;padding-left:16px;border-left:2px solid var(--border-secondary)}' +
     '#cct-panel .cct-off .cct-sub{opacity:.45;pointer-events:none}' +
+    '#cct-panel .cct-mfam{font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--text-tertiary);margin:14px 0 8px}' +
+    '#cct-panel .cct-mfam:first-child{margin-top:6px}' +
+    '#cct-panel .cct-mgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));column-gap:16px}' +
+    '#cct-panel .cct-mgrid .cct-tl{display:flex;flex-direction:column;line-height:1.3}' +
+    '#cct-panel .cct-mgrid .cct-tl small{font-size:11px;color:var(--text-tertiary)}' +
     '#cct-panel .cct-row{display:flex;align-items:center;gap:12px;margin-bottom:10px;font-size:13px;color:var(--text-secondary)}' +
     '#cct-panel .cct-seg{display:flex;background:var(--bg-tertiary);padding:3px;border-radius:6px;border:1px solid var(--border-secondary)}' +
     '#cct-panel .cct-seg button{padding:4px 12px;border:0;border-radius:4px;background:transparent;color:var(--text-primary);font-size:12px;cursor:pointer}' +
@@ -431,6 +436,7 @@
 
   function onSettings(s) {
     S = s;
+    modelsSync();
     renderSpotify();
     renderLimits();
     perfTick();
@@ -1170,6 +1176,96 @@
   }
 
   // ======================================================================================
+  //  Модели Claude
+  // ======================================================================================
+  // В выборе модели CC GUI показывает свои встроенные модели и «пользовательские» из localStorage
+  // (claude-custom-models — тот же список, что правится в его настройках). Модуль кладёт туда все версии
+  // Claude. Чужие записи не трогаются; при выключении убираются только свои — их id хранятся в cct-models-added.
+  // Заодно CC GUI перестаёт подменять старые версии (Opus 4.8 → Opus 5 и т.п.): id из этого списка он берёт как есть.
+
+  // [семейство, [[id без «claude-», подпись, пояснение, включена по умолчанию, контекст в тысячах токенов]]]
+  var MODELS = [
+    ['Fable', [['fable-5-2', 'Fable 5.2', 'самая мощная', true], ['fable-5-1', 'Fable 5.1', 'прошлая Fable', true],
+      ['fable-5', 'Fable 5', 'первая Fable', true]]],
+    ['Mythos', [['mythos-5-2', 'Mythos 5.2', 'только для верифицированных организаций', false],
+      ['mythos-5-1', 'Mythos 5.1', 'только для верифицированных организаций', false],
+      ['mythos-5', 'Mythos 5', 'только для верифицированных организаций', false]]],
+    ['Opus', [['opus-5-6', 'Opus 5.6', 'новейшая Opus', true], ['opus-5-5', 'Opus 5.5', 'прошлая версия', true],
+      ['opus-5', 'Opus 5', 'прошлая версия', true], ['opus-4-8', 'Opus 4.8', 'прошлая версия', true],
+      ['opus-4-7', 'Opus 4.7', 'прошлая версия', true], ['opus-4-6', 'Opus 4.6', 'прошлая версия', true],
+      ['opus-4-5', 'Opus 4.5', 'устарела, отключат 22.01.2027', false, 200]]],
+    ['Sonnet', [['sonnet-5-6', 'Sonnet 5.6', 'новейшая Sonnet', true], ['sonnet-5-5', 'Sonnet 5.5', 'прошлая версия', true],
+      ['sonnet-5', 'Sonnet 5', 'прошлая версия', true], ['sonnet-4-6', 'Sonnet 4.6', 'прошлая версия', true]]],
+    ['Haiku', [['haiku-5-5', 'Haiku 5.5', 'новейшая и самая быстрая', true], ['haiku-4-5', 'Haiku 4.5', 'прошлая версия', true, 200]]]
+  ];
+  var MODEL_KEY = 'claude-custom-models', MODEL_ADDED = 'cct-models-added', MODEL_SEL = 'cct-models-sel';
+  var modelList = [];
+  MODELS.forEach(function (f) {
+    f[1].forEach(function (m) { modelList.push({ id: 'claude-' + m[0], label: m[1], desc: m[2], def: m[3], ctx: (m[4] || 1000) * 1000, fam: f[0] }); });
+  });
+
+  function lsJson(key, def) {
+    try { var v = JSON.parse(localStorage.getItem(key)); return v == null ? def : v; } catch (e) { return def; }
+  }
+  function lsSet(key, v) { try { localStorage.setItem(key, JSON.stringify(v)); return true; } catch (e) { return false; } }
+
+  function modelOn(m) {
+    var sel = lsJson(MODEL_SEL, {});
+    return sel && typeof sel[m.id] === 'boolean' ? sel[m.id] : m.def;
+  }
+
+  function setModelOn(id, on) {
+    var sel = lsJson(MODEL_SEL, {});
+    if (!sel || typeof sel !== 'object' || Array.isArray(sel)) sel = {};
+    sel[id] = on;
+    lsSet(MODEL_SEL, sel);
+    modelsSync();
+    renderModels();
+  }
+
+  // Приводим список CC GUI к выбранному: свои записи — в порядке семейств, после записей пользователя.
+  function modelsSync() {
+    if (!S) return;
+    var cur = lsJson(MODEL_KEY, []), added = lsJson(MODEL_ADDED, []);
+    if (!Array.isArray(cur)) cur = [];
+    if (!Array.isArray(added)) added = [];
+    var mine = {}, foreign = {};
+    added.forEach(function (id) { mine[id] = 1; });
+    var keep = cur.filter(function (m) { return m && !mine[m.id]; });
+    keep.forEach(function (m) { foreign[m.id] = 1; });
+    var want = opt('models', 'enabled') ? modelList.filter(function (m) { return modelOn(m) && !foreign[m.id]; }) : [];
+    var next = keep.concat(want.map(function (m) {
+      return { id: m.id, label: m.label, description: m.label + ' · ' + m.desc, contextWindowTokens: m.ctx };
+    }));
+    var ids = want.map(function (m) { return m.id; });
+    if (JSON.stringify(next) !== JSON.stringify(cur)) {
+      if (!lsSet(MODEL_KEY, next)) return;
+      window.dispatchEvent(new CustomEvent('localStorageChange', { detail: { key: MODEL_KEY } }));   // так CC GUI перечитывает список
+    }
+    if (JSON.stringify(ids) !== JSON.stringify(added)) lsSet(MODEL_ADDED, ids);
+  }
+
+  function renderModels() {
+    if (!panel) return;
+    Array.prototype.forEach.call(pg.mids, function (inp) {
+      var m = modelList.filter(function (x) { return x.id === inp.getAttribute('data-mid'); })[0];
+      inp.checked = modelOn(m);
+      inp.disabled = !S;
+    });
+    if (!S || !opt('models', 'enabled')) return;
+    var cur = lsJson(MODEL_KEY, []), added = lsJson(MODEL_ADDED, []);
+    var n = Array.isArray(added) ? added.length : 0, own = Array.isArray(cur) ? cur.length - n : 0;
+    if (!n) status('models', 'bad', 'warning', 'Ни одна модель не выбрана — в списке CC GUI только встроенные');
+    else status('models', 'ok', 'pass', 'В выборе модели CC GUI: ' + n + ' ' + plural(n, 'модель', 'модели', 'моделей') +
+      (own > 0 ? ' и ' + own + ' ваших' : ''));
+  }
+
+  function plural(n, one, few, many) {
+    var a = n % 10, b = n % 100;
+    return a === 1 && b !== 11 ? one : a >= 2 && a <= 4 && (b < 12 || b > 14) ? few : many;
+  }
+
+  // ======================================================================================
   //  Производительность
   // ======================================================================================
   // Чат рисуется встроенным Chromium вне экрана, и каждый кадр копируется в окно IDE. Бесконечные
@@ -1444,7 +1540,8 @@
   var AVATAR = 'data:image/webp;base64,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';
 
   // Вкладки страницы настроек: [ключ, значок, подпись]. Выбранная запоминается в localStorage страницы.
-  var TABS = [['spotify', 'music', 'Spotify'], ['limits', 'dashboard', 'Лимиты'], ['perf', 'zap', 'Производительность'], ['about', 'info', 'О плагине']];
+  var TABS = [['spotify', 'music', 'Spotify'], ['limits', 'dashboard', 'Лимиты'], ['models', 'hubot', 'Модели'],
+    ['perf', 'zap', 'Производительность'], ['about', 'info', 'О плагине']];
   var TAB_KEY = 'cctTab';
 
   function savedTab() {
@@ -1482,12 +1579,11 @@
       '<div class="cct-about" data-pane="about" role="tabpanel">' +
       '<div class="cct-ab-head"><div class="cct-ab-logo"><span class="codicon codicon-extensions"></span></div>' +
       '<div><div class="cct-ab-name">CC GUI Tweaks</div><div class="cct-ab-ver"></div></div></div>' +
-      '<p class="cct-ab-text">Дополнения к чату плагина CC GUI в WebStorm: мини-плеер Spotify с очередью, бар лимитов Claude и режим производительности. ' +
+      '<p class="cct-ab-text">Дополнения к чату плагина CC GUI в WebStorm: мини-плеер Spotify с очередью, бар лимитов Claude, полный список моделей Claude и режим производительности. ' +
       'Сам CC GUI не изменяется — модули встраиваются в его страницу и убираются вместе с плагином.</p>' +
       '<div class="cct-ab-row"><img class="cct-ab-ava" src="' + AVATAR + '" alt="" width="32" height="32">Автор: <b>Uximy</b></div>' +
       '<div class="cct-ab-links">' +
       '<a data-about="github"><span class="codicon codicon-github"></span>GitHub <small>github.com/Uximy</small></a>' +
-      '<a data-about="site"><span class="codicon codicon-globe"></span>Himitsu FM <small>himitsu-fm.online</small></a>' +
       '</div></div>' +
 
       '<div class="cct-mod" data-mod="spotify" data-pane="spotify" role="tabpanel">' +
@@ -1533,6 +1629,23 @@
       '<div class="cct-status" data-s="limits"></div>' +
       '</div>' +
 
+      '<div class="cct-mod" data-mod="models" data-pane="models" role="tabpanel">' +
+      '<div class="cct-head"><span class="codicon codicon-hubot"></span><span class="cct-label">Модели Claude</span></div>' +
+      '<p class="cct-hint">В выборе модели CC GUI (кнопка с названием модели под полем ввода) появятся все версии Claude, ' +
+      'а не только несколько последних. Модели добавляются в «Пользовательские модели» CC GUI: ваши собственные записи там не трогаются, ' +
+      'а при выключении модуль убирает только свои. Чтобы скрыть версию, снимите галочку здесь.</p>' +
+      toggle('models', 'enabled', 'Все модели в выборе модели') +
+      '<div class="cct-sub">' +
+      MODELS.map(function (f) {
+        return '<div class="cct-mfam">' + f[0] + '</div><div class="cct-mgrid">' + f[1].map(function (m) {
+          return '<label class="cct-tg"><input type="checkbox" data-mid="claude-' + m[0] + '"><span class="cct-sl"></span>' +
+            '<span class="cct-tl">' + m[1] + '<small>' + m[2] + '</small></span></label>';
+        }).join('') + '</div>';
+      }).join('') +
+      '</div>' +
+      '<div class="cct-status" data-s="models"></div>' +
+      '</div>' +
+
       '<div class="cct-mod" data-mod="perf" data-pane="perf" role="tabpanel">' +
       '<div class="cct-head"><span class="codicon codicon-zap"></span><span class="cct-label">Производительность</span></div>' +
       '<p class="cct-hint">Чат CC GUI рисуется встроенным Chromium в отдельном процессе, и каждый кадр копируется в окно IDE. ' +
@@ -1576,6 +1689,11 @@
       '</div>');
     panel.id = 'cct-panel';
     pg.inputs = panel.querySelectorAll('input[data-m]');
+    pg.mids = panel.querySelectorAll('input[data-mid]');
+    panel.querySelector('[data-mod="models"]').addEventListener('change', function (e) {
+      var t = e.target;
+      if (t.matches && t.matches('input[data-mid]')) setModelOn(t.getAttribute('data-mid'), t.checked);
+    });
     pg.segs = panel.querySelectorAll('.cct-seg[data-m]');
     pg.ver = panel.querySelector('.cct-ver');
     pg.web = panel.querySelector('.cct-web');
@@ -1605,7 +1723,7 @@
     });
     panel.addEventListener('click', function (e) {
       var a = e.target.closest('[data-about]');
-      if (a) send('open:' + a.getAttribute('data-about'));   // github | site — открывает плагин
+      if (a) send('open:' + a.getAttribute('data-about'));   // github — открывает плагин
     });
     pg.cid.addEventListener('input', function () { if (pg.cidErr) { pg.cidErr = false; renderWeb(); } });
     pg.cid.addEventListener('change', function () {
@@ -1680,6 +1798,7 @@
     S[mod][key] = value;               // сразу показываем, плагин подтвердит рассылкой настроек
     var patch = {}; patch[mod] = {}; patch[mod][key] = value;
     send('set:' + JSON.stringify(patch));
+    modelsSync();
     renderSpotify();
     renderLimits();
     perfTick();
@@ -1693,7 +1812,7 @@
       inp.checked = opt(inp.getAttribute('data-m'), inp.getAttribute('data-k'));
       inp.disabled = !S;
     }
-    ['spotify', 'limits', 'perf'].forEach(function (m) {
+    ['spotify', 'limits', 'perf', 'models'].forEach(function (m) {
       panel.querySelector('[data-mod="' + m + '"]').classList.toggle('cct-off', !opt(m, 'enabled'));
       var tb = panel.querySelector('.cct-tab[data-tab="' + m + '"]');
       tb.classList.toggle('cct-on', opt(m, 'enabled'));
@@ -1703,6 +1822,7 @@
     renderWeb();
     renderReg();
     renderJournal();
+    renderModels();
     var iv = S && S.limits ? S.limits.interval : 60;
     Array.prototype.forEach.call(pg.segs, function (seg) {
       var m = seg.getAttribute('data-m'), k = seg.getAttribute('data-k'), v = num(m, k, m === 'limits' ? iv : 1);

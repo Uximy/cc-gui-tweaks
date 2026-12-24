@@ -233,7 +233,6 @@ public final class Tweaks {
       // «О плагине»: только свои адреса, страница передаёт ключ, а не ссылку
       String url = switch (msg.substring(5)) {
         case "github" -> "https://github.com/Uximy";
-        case "site" -> "https://himitsu-fm.online/";
         default -> null;
       };
       if (url != null) BrowserUtil.browse(url);

@@ -48,6 +48,9 @@ final class Settings {
     all.add("spotify", spotify);
     all.add("limits", limits);
     all.add("perf", perf);
+    JsonObject models = new JsonObject();
+    models.addProperty("enabled", false);    // полный список моделей Claude в выборе модели CC GUI (сам список — в tweaks.js)
+    all.add("models", models);
     return all;
   }
 

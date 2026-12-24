@@ -5,6 +5,7 @@ __pycache__/
 
 # готовый jar выкладывается в Releases, а не в git
 dist/*.jar
+dist/*.zip
 
 # IDE и система
 .idea/
