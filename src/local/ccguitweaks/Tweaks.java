@@ -218,6 +218,8 @@ public final class Tweaks {
         PerfJournal.apply();
         ChatsModule.apply();
       });
+    } else if (msg.startsWith("chats:")) {
+      ChatsModule.command(b, msg.substring(6));
     } else if (msg.startsWith("perflog:")) {
       PerfJournal.append(msg.substring(8));
     } else if (msg.startsWith("journal:")) {

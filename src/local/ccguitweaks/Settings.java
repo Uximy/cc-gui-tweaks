@@ -54,6 +54,7 @@ final class Settings {
     JsonObject chats = new JsonObject();
     chats.addProperty("enabled", false);     // не давать Claude Code удалять старые чаты (cleanupPeriodDays, см. ChatsModule)
     chats.addProperty("days", 3650);
+    chats.addProperty("move", false);        // «Перенести в другой проект» в меню чата в истории CC GUI
     all.add("chats", chats);
     return all;
   }

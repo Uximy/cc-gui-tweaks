@@ -117,6 +117,27 @@
     '#cct-lightbox .cct-cap span{color:rgba(255,255,255,.65);font-size:12px}' +
     '@keyframes cct-fade{from{opacity:0}to{opacity:1}}' +
 
+    // ---- перенос чата в другой проект ----
+    '.history-menu .cct-mi:hover{background:var(--bg-hover,#35373c);cursor:pointer}' +
+    '#cct-move{position:fixed;inset:0;z-index:10000;display:grid;place-items:center;background:rgba(0,0,0,.5);animation:cct-fade .12s ease-out}' +
+    '#cct-move .cct-mc{width:min(420px,calc(100vw - 32px));max-height:min(520px,calc(100vh - 32px));display:flex;flex-direction:column;box-sizing:border-box;' +
+    'background:var(--bg-primary,#1e1e1e);border:1px solid ' + BAR_BORDER + ';border-radius:8px;box-shadow:0 8px 28px rgba(0,0,0,.35);' +
+    'color:var(--text-primary,#ccc);font:13px/1.35 var(--cc-gui-ui-font-family,"Inter",system-ui,sans-serif);overflow:hidden}' +
+    '#cct-move .cct-mh{flex:none;display:flex;align-items:center;gap:4px;padding:8px 8px 8px 14px;border-bottom:1px solid ' + BAR_BORDER + '}' +
+    '#cct-move .cct-mh b{flex:1;font-weight:600}' +
+    '#cct-move .cct-mh button{width:24px;height:24px;padding:0;border:0;border-radius:4px;background:transparent;color:' + MUTED + ';cursor:pointer;display:grid;place-items:center}' +
+    '#cct-move .cct-mh button:hover{background:var(--bg-hover,#35373c);color:var(--text-primary,#ccc)}' +
+    '#cct-move .cct-mb{overflow:auto;padding:8px}' +
+    '#cct-move .cct-mt{display:flex;align-items:flex-start;gap:8px;padding:8px 6px;color:var(--text-secondary,#ccc)}' +
+    '#cct-move .cct-merr{color:var(--color-error,#f14c4c)}' +
+    '#cct-move .cct-ml button{display:flex;flex-direction:column;align-items:flex-start;gap:1px;width:100%;box-sizing:border-box;padding:7px 10px;border:0;border-radius:6px;' +
+    'background:transparent;color:var(--text-primary,#ccc);text-align:left;cursor:pointer;font:inherit}' +
+    '#cct-move .cct-ml button:hover{background:var(--bg-hover,#35373c)}' +
+    '#cct-move .cct-ml small{font-size:11px;color:' + MUTED + ';word-break:break-all}' +
+    '#cct-move .cct-mf{display:flex;justify-content:flex-end;padding:4px 6px 2px}' +
+    '#cct-move .cct-mf button{padding:4px 14px;border:1px solid ' + BAR_BORDER + ';border-radius:4px;background:transparent;color:var(--text-primary,#ccc);font:inherit;cursor:pointer}' +
+    '#cct-move .cct-mf button:hover{background:var(--bg-hover,#35373c)}' +
+
     // ---- очередь и плейлист (всплывает над карточкой плеера) ----
     '#cct-queue,#cct-lyrics{position:fixed;z-index:9999;display:flex;flex-direction:column;box-sizing:border-box;min-height:120px;' +
     'background:var(--bg-primary,#1e1e1e);border:1px solid ' + BAR_BORDER + ';border-radius:8px;box-shadow:0 8px 28px rgba(0,0,0,.35);' +
@@ -357,6 +378,7 @@
   var lyEl = null, lyData = null, lyKey = null, lyIdx = -2, lyUser = 0, lyAsked = 0;   // панель текста песни
   var perfEl = null, perfSheets = -1, perfCount = 0;
   var jrSt = null, jrAsk = 0, jrOn = false, jrObs = null, jrBuf = [], jrFlushAt = 0, jrLastTick = 0, jrMin = null, jrNodes = 0, jrNodesAt = 0;   // журнал лагов
+  var mvEl = null, mvSid = '', mvMo = null;   // окно переноса чата: id чата, наблюдатель за меню истории
   var chatSt = null;              // срок хранения чатов от плагина: значение cleanupPeriodDays, наше ли оно, сколько переписок на диске
   var regSt = null, regAsk = 0;   // ключи реестра IDE от плагина; таймер подтверждения перезапуска   // режим производительности: свой <style>, сколько листов было при разборе, сколько правил погашено   // переключение на трек из очереди: номер строки, таймер, сообщение
   var nav, navGroup, panel, pg = {}, pageOn = false;
@@ -396,7 +418,11 @@
     document.addEventListener('click', onDocClick, true);
     document.addEventListener('keydown', onKey, true);
 
-    window.__cct = { settings: onSettings, spotify: onSpotify, limits: onLimits, queue: onQueue, lyrics: onLyrics, spotifyWeb: onSpotifyWeb, registry: onRegistry, journal: onJournal, chats: onChats };
+    window.__cct = { settings: onSettings, spotify: onSpotify, limits: onLimits, queue: onQueue, lyrics: onLyrics, spotifyWeb: onSpotifyWeb, registry: onRegistry, journal: onJournal, chats: onChats, chatsMove: onChatsMove };
+    mvMo = new MutationObserver(function (recs) {   // меню «⋯» рисуется порталом прямо в body
+      for (var i = 0; i < recs.length; i++) if (recs[i].addedNodes.length) { mvPatch(); return; }
+    });
+    mvMo.observe(document.body, { childList: true });
     window.__cctStop = stop;
     timer = setInterval(tick, 500);
     tick();
@@ -412,6 +438,8 @@
     closeLightbox();
     closeQueue();
     closeLyrics();
+    if (mvMo) mvMo.disconnect();
+    mvClose();
     jrStop();
     clearTimeout(jrAsk);
     [bars, styleEl, navGroup, nav, panel, perfEl].forEach(function (e) { if (e) e.remove(); });
@@ -462,7 +490,8 @@
 
   function onKey(e) {
     if (e.key !== 'Escape') return;
-    if (document.getElementById('cct-lightbox')) { e.stopPropagation(); e.preventDefault(); closeLightbox(); }
+    if (mvEl) { e.stopPropagation(); e.preventDefault(); mvClose(); }
+    else if (document.getElementById('cct-lightbox')) { e.stopPropagation(); e.preventDefault(); closeLightbox(); }
     else if (qEl) { e.stopPropagation(); e.preventDefault(); closeQueue(); }
   }
 
@@ -1303,8 +1332,92 @@
     pg.cdMsg.classList.toggle('cct-err', !!bad);
   }
 
+  // ---- перенос чата в другой проект: пункт в меню «⋯» у чата в истории CC GUI, список проектов и перенос делает плагин ----
+
+  var UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+  function mvPatch() {
+    if (!S || !opt('chats', 'move')) return;
+    Array.prototype.forEach.call(document.querySelectorAll('.history-menu:not([data-cct-mv])'), function (menu) {
+      menu.setAttribute('data-cct-mv', '1');
+      var sid = '';
+      Array.prototype.forEach.call(menu.querySelectorAll('[title]'), function (t) { if (UUID.test(t.getAttribute('title'))) sid = t.getAttribute('title'); });
+      var items = menu.querySelectorAll('[role="menuitem"]');
+      if (!sid || items.length < 2) return;
+      var ic0 = menu.querySelector('.codicon-arrow-down');
+      var ref = (ic0 && ic0.closest('[role="menuitem"]')) || items[items.length - 2];   // после «Экспорт», перед «Удалить»
+      var it = ref.cloneNode(true);
+      ['id', 'title', 'aria-label', 'aria-disabled', 'data-highlighted', 'data-disabled'].forEach(function (a) { it.removeAttribute(a); });
+      it.classList.add('cct-mi');
+      it.textContent = '';
+      var ic = document.createElement('span'), tx = document.createElement('span');
+      ic.className = 'codicon codicon-folder-opened';
+      tx.textContent = 'Перенести в другой проект…';
+      it.appendChild(ic);
+      it.appendChild(tx);
+      it.addEventListener('click', function (e) {
+        e.stopPropagation();
+        e.preventDefault();
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));   // закрыть меню
+        mvOpen(sid);
+      });
+      ref.parentNode.insertBefore(it, ref.nextSibling);
+    });
+  }
+
+  function mvOpen(sid) {
+    mvClose();
+    mvSid = sid;
+    mvEl = document.createElement('div');
+    mvEl.id = 'cct-move';
+    mvEl.innerHTML = '<div class="cct-mc" role="dialog" aria-modal="true" aria-label="Перенос чата">' +
+      '<div class="cct-mh"><b>Перенести чат в другой проект</b>' +
+      '<button type="button" data-mv="close" aria-label="Закрыть"><span class="codicon codicon-close"></span></button></div>' +
+      '<div class="cct-mb"></div></div>';
+    mvEl.addEventListener('click', mvClick);
+    document.body.appendChild(mvEl);
+    mvBody('<div class="cct-mt"><span class="codicon codicon-loading codicon-modifier-spin"></span>Ищем проекты…</div>');
+    send('chats:list:' + sid);
+  }
+
+  function mvBody(html) { if (mvEl) mvEl.querySelector('.cct-mb').innerHTML = html; }
+
+  function mvClose() {
+    if (mvEl) mvEl.remove();
+    mvEl = null;
+    mvSid = '';
+  }
+
+  function mvClick(e) {
+    if (e.target === mvEl || e.target.closest('[data-mv="close"]')) { mvClose(); return; }
+    var b = e.target.closest('[data-to]');
+    if (!b || !mvSid) return;
+    mvBody('<div class="cct-mt"><span class="codicon codicon-loading codicon-modifier-spin"></span>Переносим…</div>');
+    send('chats:move:' + JSON.stringify({ sid: mvSid, to: b.getAttribute('data-to') }));
+  }
+
+  function onChatsMove(d) {
+    if (!mvEl || !d || d.sid !== mvSid) return;
+    var close = '<div class="cct-mf"><button type="button" data-mv="close">Закрыть</button></div>';
+    if (d.error) {
+      mvBody('<div class="cct-mt cct-merr"><span class="codicon codicon-warning"></span>' + esc(d.error) + '</div>' + close);
+    } else if (d.kind === 'list') {
+      if (!d.projects || !d.projects.length) {
+        mvBody('<div class="cct-mt">Других проектов не нашлось. Откройте нужный проект в IDE или запустите в нём хотя бы один чат.</div>' + close);
+        return;
+      }
+      mvBody('<div class="cct-ml">' + d.projects.map(function (p) {
+        return '<button type="button" data-to="' + esc(p.dir) + '"><b>' + esc(p.name) + '</b><small>' + esc(p.path) + '</small></button>';
+      }).join('') + '</div>');
+    } else {
+      mvBody('<div class="cct-mt"><span class="codicon codicon-pass"></span>Чат перенесён. Из этого списка он пропадёт, когда вы закроете и снова откроете историю.</div>' + close);
+    }
+  }
+
   function renderChats() {
     if (!panel || !S) return;
+    if (opt('chats', 'move')) status('move', 'ok', 'pass', 'В меню «⋯» у чатов в истории есть пункт «Перенести в другой проект…»');
+    else status('move', '', 'circle-large-outline', 'Выключено — меню чатов в истории не меняется');
     var days = num('chats', 'days', 3650), busy = document.activeElement === pg.cdN || document.activeElement === pg.cdU;
     if (!busy && !pg.cdMsg.classList.contains('cct-err')) {
       var y = days % 365 === 0;
@@ -1722,6 +1835,14 @@
       '<small data-cd="msg">от 1 дня до 100 лет (36500 дней)</small></div>' +
       '</div>' +
       '<div class="cct-status" data-s="chats"></div>' +
+      '<div class="cct-reg">' +
+      '<div class="cct-wl"><span class="codicon codicon-folder-opened"></span>Перенос между проектами</div>' +
+      '<p class="cct-wp">В меню «⋯» у чата в истории CC GUI появится пункт «Перенести в другой проект…». Файл чата переедет в выбранный проект, ' +
+      'а из старого пропадёт; в записях чата поменяется только рабочая папка. Вернуть чат можно таким же переносом обратно. ' +
+      'Чат, который идёт прямо сейчас, перенести нельзя.</p>' +
+      toggle('chats', 'move', 'Перенос чатов в другой проект') +
+      '<div class="cct-status" data-s="move"></div>' +
+      '</div>' +
       '</div>' +
 
       '<div class="cct-mod" data-mod="perf" data-pane="perf" role="tabpanel">' +
